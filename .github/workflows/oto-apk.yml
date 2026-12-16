@@ -1,0 +1,67 @@
+name: OtoAPK - Evrensel ZIP to APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack ZIP & Prepare Cordova Project
+        run: |
+          ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+          if [ -z "$ZIP_FILE" ] && [ ! -f "www/index.html" ]; then
+            echo "Henuz ZIP veya www/index.html yuklenmedi. Kurulum basarili!"
+            exit 0
+          fi
+          mkdir -p www
+          if [ -n "$ZIP_FILE" ]; then
+            echo "OtoAPK ZIP bulundu: $ZIP_FILE"
+            mkdir -p /tmp/unzipped
+            unzip -o "$ZIP_FILE" -d /tmp/unzipped
+            if [ -f "/tmp/unzipped/www/index.html" ]; then
+              rm -rf www/* && cp -r /tmp/unzipped/www/* www/
+            elif [ -f "/tmp/unzipped/index.html" ]; then
+              rm -rf www/* && cp -r /tmp/unzipped/* www/
+            fi
+            [ -f "/tmp/unzipped/config.xml" ] && cp /tmp/unzipped/config.xml ./config.xml
+            [ -f "/tmp/unzipped/icon.png" ] && cp /tmp/unzipped/icon.png ./icon.png
+          fi
+          if [ ! -f "config.xml" ]; then
+            printf '%s\n' '<?xml version="1.0" encoding="utf-8"?><widget id="com.otoapk.app" version="1.0.0" xmlns="http://www.w3.org/ns/widgets"><name>OtoAPK App</name><content src="index.html" /><access origin="*" /><preference name="Fullscreen" value="true" /><preference name="android-targetSdkVersion" value="35" /></widget>' > config.xml
+          fi
+          if [ -f "www/index.html" ] && ! grep -q "cordova.js" "www/index.html"; then
+            sed -i 's|</body>|  <script src="cordova.js"></script>\n</body>|' "www/index.html"
+          fi
+
+      - name: Setup Node.js
+        if: hashFiles('www/index.html', '*.zip') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        if: hashFiles('www/index.html', '*.zip') != ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Build Android APK
+        if: hashFiles('www/index.html', '*.zip') != ''
+        run: |
+          npm install -g cordova
+          cordova platform add android
+          cordova build android --debug
+
+      - name: Upload APK
+        if: hashFiles('www/index.html', '*.zip') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: OtoAPK-Cikti
+          path: platforms/android/app/build/outputs/apk/debug/app-debug.apk
